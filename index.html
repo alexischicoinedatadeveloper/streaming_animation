@@ -12,19 +12,20 @@
       html,
       body {
         margin: 0;
-        height: 100%;
+        min-height: 100%;
         background: #1a1a1a;
-        overflow: hidden;
+        overflow-x: hidden;
+        overflow-y: auto;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
       .page {
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-start;
         gap: 12px;
-        height: 100%;
-        padding: 12px;
+        min-height: 100%;
+        padding: 28px 12px 24px;
       }
       #pause-btn {
         appearance: none;
@@ -239,6 +240,7 @@
       let restartAt = null;
       let cycleFrame = 0;
       let clockRunning = true;
+      let actualLeaveLabel = null;
       let trip = null;
       let paused = false;
       let speedFactor = 1; // 1 = normal, 0.5 = 2× slower, 0.25 = 4× slower
@@ -371,6 +373,7 @@
         if (version === "alone" || version === "backup") {
           drawCar(car, color(120, 160, 200));
           drawCar(backupCar, color(130, 190, 140));
+          drawPlannedLeave();
           drawTraveler(direct, color(80, 200, 220));
           drawTraveler(detour, color(240, 120, 100));
           if (isWallScene()) {
@@ -506,6 +509,7 @@
         phaseStartedAt = null;
         restartAt = null;
         cycleFrame = 0;
+        actualLeaveLabel = null;
         clockRunning = version !== "trip";
         if (version === "trip") {
           placeTripAtStop(0);
@@ -658,10 +662,15 @@
         textSize(10);
         const labels = {
           waiting: "waiting",
-          looking: "looking for stragglers…",
-          seen: "I see one — waiting",
+          looking: isWallScene()
+            ? "looking… leave by 10:10"
+            : "looking for stragglers…",
+          seen:
+            clockSeconds() >= DECLARE_CLOCK_SECONDS
+              ? "seen pink — holding past 10:10"
+              : "seen pink — waiting for them",
           none: "no stragglers",
-          boarding: "let's go",
+          boarding: "waited for pink — let's go",
         };
         text(
           labels[lookout.status] || "",
@@ -713,6 +722,29 @@
         circle(c.x + 16, c.y + 12, 10);
         fill(210, 230, 240);
         rect(c.x + 4, c.y - 4, 22, 12, 3);
+      }
+
+      function drawPlannedLeave() {
+        if (!isWallScene()) return;
+        noStroke();
+        textAlign(CENTER, TOP);
+        textSize(11);
+        if (!actualLeaveLabel) {
+          const pastPlan = clockSeconds() >= DECLARE_CLOCK_SECONDS;
+          fill(pastPlan ? 220 : 160, pastPlan ? 180 : 150, pastPlan ? 90 : 70);
+          text(
+            pastPlan ? "planned leave 10:10 — holding" : "planned leave 10:10",
+            CAR_PARK.x + 10,
+            CAR_PARK.y + 22
+          );
+        } else {
+          fill(200, 190, 90);
+          text(
+            "left " + actualLeaveLabel + " — waited for pink",
+            CAR_PARK.x + 10,
+            CAR_PARK.y + 22
+          );
+        }
       }
 
       function drawBus() {
@@ -787,6 +819,9 @@
             scenePhase = "leave";
             car.boarded = true;
             car.driving = true;
+            if (!actualLeaveLabel) {
+              actualLeaveLabel = formatTimeShort(clockSeconds());
+            }
             direct.left = true;
             lookout.left = true;
             lookout.status = "gone";
@@ -1245,7 +1280,21 @@
       function drawArrivalTimes() {
         textAlign(LEFT, TOP);
         textSize(13);
-        let y = SCENE_H - 64;
+        let y = SCENE_H - 80;
+        if (isWallScene()) {
+          fill(160, 150, 70);
+          text("planned leave 10:10", 20, y);
+          y += 16;
+          if (actualLeaveLabel) {
+            fill(200, 190, 90);
+            text(
+              "left " + actualLeaveLabel + " — waited for pink",
+              20,
+              y
+            );
+            y += 16;
+          }
+        }
         if (direct.arrivalLabel) {
           fill(80, 200, 220);
           text("blue " + direct.arrivalLabel, 20, y);
