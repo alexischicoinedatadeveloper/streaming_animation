@@ -1,0 +1,46 @@
+---
+description: Project setup and vision for the streaming animation metaphor
+alwaysApply: true
+---
+
+# Streaming Animation
+
+## Setup
+
+- Single-file project: everything lives in `index.html` (HTML, CSS, JS).
+- Use **p5.js** via CDN (no build step, no package manager).
+- Preview at `http://localhost:8765/index.html` (local static server).
+- `.cursor/hooks/refresh-preview.sh` opens that URL in Cursor after `index.html` edits; the page also live-reloads on file change.
+- Keep the animation self-contained.
+
+## Concept
+
+This is a visual metaphor for **streaming**: people and journeys in continuous motion — leaving a house, walking, taking a car or bus, arriving elsewhere.
+
+Current beats (shapes standing in for people), in sequence:
+
+**Version 1 — no backup**
+- Blue arrives ~10:06; yellow lookout misses orange behind a wall.
+- At 10:10 they leave by car; orange arrives ~10:11 left behind.
+
+**Version 2 — with backup**
+- Same miss at 10:10; green triangle backup picks up late orange.
+
+**Version 3 — catching the bus**
+- Blue, purple, and green go to B for a bus that leaves at 10:10.
+- Green arrives on time ~10:09; blue & green (and purple if early) board.
+- Orange arrives ~10:11 and misses the bus.
+
+**Version 4 — trip together**
+- New screen: bus tour of sights (museum → park → cafe).
+- People get off and explore; yellow trip lead waits until everyone is back before the bus moves.
+- Contrast: the group stays together.
+
+Think of a simple street/scene with small figures and vehicles. Motion should feel like a flow of lives, not a dashboard or UI.
+
+## Direction
+
+- Start simple (shapes on a canvas, clear A→B paths).
+- Evolve toward scene pieces: house, road, car, bus, stick figures.
+- Prefer readable loops and staggered timings over fancy effects.
+- Keep drawing and code approachable — 2D basics are enough.
