@@ -15,21 +15,136 @@
         height: 100%;
         background: #1a1a1a;
         overflow: hidden;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
-      main {
+      .page {
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 12px;
         height: 100%;
+        padding: 12px;
+      }
+      #pause-btn {
+        appearance: none;
+        border: 1px solid #555;
+        background: #2a2a2a;
+        color: #ddd;
+        font: inherit;
+        font-size: 13px;
+        padding: 8px 18px;
+        cursor: pointer;
+        min-width: 100px;
+      }
+      #pause-btn:hover {
+        background: #333;
+        border-color: #777;
+      }
+      #pause-btn[aria-pressed="true"] {
+        background: #3a3420;
+        border-color: #c8b45a;
+        color: #f0e6b0;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .speed-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .speed-controls span {
+        color: #888;
+        font-size: 12px;
+        margin-right: 4px;
+      }
+      .speed-controls button {
+        appearance: none;
+        border: 1px solid #555;
+        background: #2a2a2a;
+        color: #ddd;
+        font: inherit;
+        font-size: 12px;
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+      .speed-controls button:hover {
+        background: #333;
+        border-color: #777;
+      }
+      .speed-controls button[aria-pressed="true"] {
+        background: #243038;
+        border-color: #6a9bbb;
+        color: #c8e2f0;
+      }
+      .scene-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 14px;
+        max-width: 720px;
+        justify-content: center;
+      }
+      .scene-controls > span {
+        color: #888;
+        font-size: 12px;
+      }
+      .scene-controls label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: #ccc;
+        font-size: 12px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .scene-controls input {
+        accent-color: #6a9bbb;
+        cursor: pointer;
       }
     </style>
   </head>
   <body>
+    <div class="page">
+      <div class="controls">
+        <button id="pause-btn" type="button" aria-pressed="false">Pause</button>
+        <div class="speed-controls" role="group" aria-label="Animation speed">
+          <span>Speed</span>
+          <button type="button" data-speed="1" aria-pressed="true">1×</button>
+          <button type="button" data-speed="0.5" aria-pressed="false">½×</button>
+          <button type="button" data-speed="0.25" aria-pressed="false">¼×</button>
+        </div>
+      </div>
+      <div class="scene-controls" role="group" aria-label="Scenes to play">
+        <span>Scenes</span>
+        <label>
+          <input type="checkbox" data-scene="alone" checked />
+          V1 no backup
+        </label>
+        <label>
+          <input type="checkbox" data-scene="backup" checked />
+          V2 with backup
+        </label>
+        <label>
+          <input type="checkbox" data-scene="bus" checked />
+          V3 bus stop
+        </label>
+        <label>
+          <input type="checkbox" data-scene="trip" checked />
+          V3 trip
+        </label>
+      </div>
+    </div>
     <script>
       const A = { x: 80, y: 200 };
       const B = { x: 520, y: 200 };
       const DETOUR = { x: 300, y: 80 };
       const STOP = { x: 300, y: 320 };
+      // Visible side of the wall (lookout can see travelers here)
+      const FRONT = { x: 475, y: 100 };
       const OBSTACLE = { x: 430, y: 200, w: 36, h: 160 };
 
       const LOOKOUT_HOME = { x: B.x + 28, y: B.y - 55 };
@@ -42,16 +157,21 @@
 
       const SPEED = 0.008;
       const PAUSE_FRAMES = 45;
+      // Stretch orange's stop so they arrive ~10:14 in V1/V2 (not ~10:11)
+      const ORANGE_LATE_EXTRA_PAUSE = 210;
       const RESTART_WAIT_MS = 5000;
       const CAR_SPEED = 0.85;
       const BUS_SPEED = 0.9;
 
       const START_SECONDS = 10 * 3600 + 5 * 60;
       const DETOUR_TOTAL_FRAMES = 3 / SPEED + PAUSE_FRAMES;
+      // Clock still keyed so the standard detour hits ~10:11; alone adds pause → ~10:14
       const CLOCK_SECONDS_PER_FRAME = (6 * 60) / DETOUR_TOTAL_FRAMES;
       const BUS_LEAVE_CLOCK = 5 * 60; // 10:10
       const DECLARE_CLOCK_SECONDS = BUS_LEAVE_CLOCK;
 
+      // Visible straggler: A → FRONT → B ≈ 250 frames + delay → arrive ~10:11
+      const VISIBLE_DELAY = 170;
       // Delay so delayed walkers hit target clock times on the direct path
       const PURPLE_DELAY = 75; // ~10:08
       const GREEN_DELAY = 155; // ~10:09
@@ -62,13 +182,52 @@
         { name: "cafe", x: 560, y: 210 },
       ];
 
-      // alone → backup → bus → trip → alone …
+      const SCENE_H = 400;
+      const PANEL_H = 230;
+      const CANVAS_W = 720;
+      const CANVAS_H = SCENE_H + PANEL_H;
+
+      const METAPHOR_TEXT = {
+        alone:
+          "Friends head to the same place at different paces. The person waiting can see one straggler in front of the wall and waits for them — but another is hidden behind it. After the visible one arrives, they leave. The hidden traveler shows up even later to an empty stop.",
+        backup:
+          "Same journey and same timings — blue, a visible straggler, and a hidden one behind the wall. The group still leaves after the visible arrival. The difference: a backup person stays behind, so when the hidden traveler finally shows up, someone is there to take them the rest of the way.",
+        bus:
+          "A group is catching a bus with a hard departure time. Some arrive early or just in time and board. The late person reaches the stop after the bus has already left.",
+        trip:
+          "Once on the trip, everyone gets off at each sight to explore. The trip lead waits until the whole group is back on the bus before going to the next place. Nobody gets left behind at a stop.",
+      };
+
+      const STREAMING_TEXT = {
+        alone:
+          "Circles are events flowing through REST → Kinesis → Lambda. Row-by-row is still a stream. The looker is our log checks for delay — helpful, but incomplete. Unseen late events simply aren’t processed. A safety wait plus waiting on the ones we can see keeps misses rare — but when one slips through, there’s no plan B.",
+        backup:
+          "When we catch a straggler, the elegant fix is a “taxi”: ferry just that event through. It’s affordable, but change feeds are a hard road — we don’t want to write that driver ourselves; we’d hire a managed one (dynamic tables / materialized views). Until then, the simple path with what we have: put the late event on the next bus, and rewind the batch start so the on-time riders go again with it.",
+        bus:
+          "Crossing into batch. In a stream, each event moves on its own and can arrive late or get missed. A batch is a defined group with a shared departure. The hard part is running that at high speed: if the bus leaves at 6 and people leave home at 2 for a one-hour trip, most make it. If travel is only ~3 minutes and people leave at 5:55, any small delay misses the bus.",
+        trip:
+          "Past the streaming edge, it’s easy: whoever boarded makes it to the end. Even on a transfer, the next stop waits — that’s our batch checks that the previous step wrote everything. Fine for chained batch jobs. The weak link is the first hop from the stream: either V2’s managed “taxi,” or rewind-and-rebroadcast onto the next bus for each project.",
+      };
+
+      // alone → backup → bus → trip → alone … (only enabled scenes)
+      const SCENE_ORDER = ["alone", "backup", "bus", "trip"];
+      let enabledScenes = {
+        alone: true,
+        backup: true,
+        bus: true,
+        trip: true,
+      };
       let version = "alone";
+
+      function isWallScene() {
+        return version === "alone" || version === "backup";
+      }
 
       let direct,
         detour,
+        visible,
         purple,
-        green,
+        greenTraveler,
         lookout,
         backup,
         guide,
@@ -81,6 +240,165 @@
       let cycleFrame = 0;
       let clockRunning = true;
       let trip = null;
+      let paused = false;
+      let speedFactor = 1; // 1 = normal, 0.5 = 2× slower, 0.25 = 4× slower
+      let simMillis = 0;
+      let lastTick = null;
+
+      function animMillis() {
+        return simMillis;
+      }
+
+      function tickSim() {
+        const now = millis();
+        if (lastTick === null) lastTick = now;
+        const dt = now - lastTick;
+        lastTick = now;
+        if (!paused) simMillis += dt * speedFactor;
+      }
+
+      function togglePause() {
+        const btn = document.getElementById("pause-btn");
+        paused = !paused;
+        btn.textContent = paused ? "Resume" : "Pause";
+        btn.setAttribute("aria-pressed", paused ? "true" : "false");
+      }
+
+      function setSpeed(factor) {
+        speedFactor = factor;
+        document.querySelectorAll(".speed-controls button[data-speed]").forEach((b) => {
+          b.setAttribute(
+            "aria-pressed",
+            Number(b.dataset.speed) === factor ? "true" : "false"
+          );
+        });
+      }
+
+      function setup() {
+        const canvas = createCanvas(CANVAS_W, CANVAS_H);
+        canvas.parent(document.querySelector(".page"));
+        textFont("monospace");
+
+        document.getElementById("pause-btn").addEventListener("click", togglePause);
+        document.querySelectorAll(".speed-controls button[data-speed]").forEach((b) => {
+          b.addEventListener("click", () => setSpeed(Number(b.dataset.speed)));
+        });
+        document.querySelectorAll(".scene-controls input[data-scene]").forEach((input) => {
+          input.addEventListener("change", onSceneToggle);
+        });
+        syncEnabledScenesFromUI();
+        version = firstEnabledScene() || "alone";
+        resetScene();
+      }
+
+      function syncEnabledScenesFromUI() {
+        document.querySelectorAll(".scene-controls input[data-scene]").forEach((input) => {
+          enabledScenes[input.dataset.scene] = input.checked;
+        });
+      }
+
+      function enabledSceneList() {
+        return SCENE_ORDER.filter((s) => enabledScenes[s]);
+      }
+
+      function firstEnabledScene() {
+        return enabledSceneList()[0] || null;
+      }
+
+      function nextEnabledScene(from) {
+        const list = enabledSceneList();
+        if (list.length === 0) return from;
+        const idx = list.indexOf(from);
+        if (idx === -1) return list[0];
+        return list[(idx + 1) % list.length];
+      }
+
+      function onSceneToggle(e) {
+        const listBefore = enabledSceneList();
+        // Keep at least one scene enabled
+        if (
+          !e.target.checked &&
+          listBefore.length === 1 &&
+          listBefore[0] === e.target.dataset.scene
+        ) {
+          e.target.checked = true;
+          return;
+        }
+        syncEnabledScenesFromUI();
+        // If the playing scene was turned off, jump to the next enabled one
+        if (!enabledScenes[version]) {
+          version = firstEnabledScene();
+          resetScene();
+        }
+      }
+
+      function draw() {
+        background(26);
+        tickSim();
+
+        if (!paused) {
+          if (clockRunning) cycleFrame += speedFactor;
+        }
+
+        drawVersionLabel();
+
+        if (version === "trip") {
+          drawTripScene();
+          if (!paused) {
+            updateTripScene();
+            maybeRestart();
+          }
+          drawExplanationPanel();
+          return;
+        }
+
+        drawPaths();
+        if (version !== "bus") drawObstacle();
+        if (version === "bus") drawBusStop();
+        drawClock();
+
+        if (!paused) {
+          if (version === "alone" || version === "backup") {
+            updateCarScenes();
+          } else if (version === "bus") {
+            updateBusScene();
+          }
+          maybeRestart();
+        }
+
+        drawArrivalTimes();
+
+        if (version === "alone" || version === "backup") {
+          drawCar(car, color(120, 160, 200));
+          drawCar(backupCar, color(130, 190, 140));
+          drawTraveler(direct, color(80, 200, 220));
+          drawTraveler(detour, color(240, 120, 100));
+          if (isWallScene()) {
+            drawTraveler(visible, color(255, 160, 200));
+          }
+          if (!lookout.left) drawLookout();
+          if (version === "backup" && !backup.left) drawBackup();
+          if (
+            version === "alone" &&
+            detour.arrived &&
+            direct.left &&
+            !detour.left
+          ) {
+            labelUnder(detour, "left behind", color(240, 120, 100));
+          }
+        } else if (version === "bus") {
+          drawBus();
+          drawTraveler(direct, color(80, 200, 220));
+          drawTraveler(purple, color(170, 120, 220));
+          drawTraveler(greenTraveler, color(130, 190, 140));
+          drawTraveler(detour, color(240, 120, 100));
+          if (detour.arrived && bus.leftStop && !detour.boarded) {
+            labelUnder(detour, "missed the bus", color(240, 120, 100));
+          }
+        }
+
+        drawExplanationPanel();
+      }
 
       function makeWalker(x, y) {
         return {
@@ -104,6 +422,12 @@
       function makeDetour() {
         const d = makeWalker(A.x, A.y);
         return d;
+      }
+
+      function makeVisible() {
+        const w = makeWalker(A.x, A.y);
+        w.delay = VISIBLE_DELAY;
+        return w;
       }
 
       function makeDelayed(delayFrames) {
@@ -169,8 +493,9 @@
       function resetScene() {
         direct = makeDirect();
         detour = makeDetour();
+        visible = makeVisible();
         purple = makeDelayed(PURPLE_DELAY);
-        green = makeDelayed(GREEN_DELAY);
+        greenTraveler = makeDelayed(GREEN_DELAY);
         lookout = makeLookout();
         backup = makeBackup();
         car = makeCar(CAR_PARK);
@@ -185,7 +510,7 @@
         if (version === "trip") {
           placeTripAtStop(0);
           trip.phase = "arrive";
-          phaseStartedAt = millis();
+          phaseStartedAt = animMillis();
         }
       }
 
@@ -205,67 +530,6 @@
         }
       }
 
-      function setup() {
-        createCanvas(720, 400);
-        textFont("monospace");
-        resetScene();
-      }
-
-      function draw() {
-        background(26);
-
-        if (clockRunning) cycleFrame++;
-
-        drawVersionLabel();
-
-        if (version === "trip") {
-          drawTripScene();
-          updateTripScene();
-          maybeRestart();
-          return;
-        }
-
-        drawPaths();
-        if (version !== "bus") drawObstacle();
-        if (version === "bus") drawBusStop();
-        drawClock();
-
-        if (version === "alone" || version === "backup") {
-          updateCarScenes();
-        } else if (version === "bus") {
-          updateBusScene();
-        }
-
-        maybeRestart();
-        drawArrivalTimes();
-
-        if (version === "alone" || version === "backup") {
-          drawCar(car, color(120, 160, 200));
-          drawCar(backupCar, color(130, 190, 140));
-          drawTraveler(direct, color(80, 200, 220));
-          drawTraveler(detour, color(240, 120, 100));
-          if (!lookout.left) drawLookout();
-          if (version === "backup" && !backup.left) drawBackup();
-          if (
-            version === "alone" &&
-            detour.arrived &&
-            direct.left &&
-            !detour.left
-          ) {
-            labelUnder(detour, "left behind", color(240, 120, 100));
-          }
-        } else if (version === "bus") {
-          drawBus();
-          drawTraveler(direct, color(80, 200, 220));
-          drawTraveler(purple, color(170, 120, 220));
-          drawTraveler(green, color(130, 190, 140));
-          drawTraveler(detour, color(240, 120, 100));
-          if (detour.arrived && bus.leftStop && !detour.boarded) {
-            labelUnder(detour, "missed the bus", color(240, 120, 100));
-          }
-        }
-      }
-
       function drawVersionLabel() {
         noStroke();
         fill(140);
@@ -275,7 +539,7 @@
           alone: "version 1 — no backup",
           backup: "version 2 — with backup",
           bus: "version 3 — catching the bus",
-          trip: "version 4 — trip together",
+          trip: "version 3 — on the trip",
         };
         text(labels[version] || version, 16, 16);
       }
@@ -294,6 +558,14 @@
         line(A.x, A.y, DETOUR.x, DETOUR.y);
         line(DETOUR.x, DETOUR.y, STOP.x, STOP.y);
         line(STOP.x, STOP.y, B.x, B.y);
+        if (isWallScene()) {
+          stroke(90, 70, 80);
+          line(A.x, A.y, FRONT.x, FRONT.y);
+          line(FRONT.x, FRONT.y, B.x, B.y);
+          noStroke();
+          fill(90, 70, 80);
+          circle(FRONT.x, FRONT.y, 8);
+        }
 
         fill(180);
         noStroke();
@@ -324,17 +596,31 @@
         textSize(10);
         text("wall", OBSTACLE.x, OBSTACLE.y);
 
-        if (lookout.status === "looking" && !detour.arrived) {
+        if (lookout.status === "looking" || lookout.status === "seen") {
           stroke(200, 190, 90, 90);
           strokeWeight(1);
           drawingContext.setLineDash([4, 4]);
-          line(lookout.x, lookout.y, OBSTACLE.x - OBSTACLE.w / 2, lookout.y);
+          if (
+            isWallScene() &&
+            visible &&
+            !visible.arrived &&
+            visible.x > OBSTACLE.x
+          ) {
+            // Clear line of sight to the visible straggler
+            line(lookout.x, lookout.y, visible.x, visible.y);
+          } else if (!detour.arrived) {
+            line(lookout.x, lookout.y, OBSTACLE.x - OBSTACLE.w / 2, lookout.y);
+          }
           drawingContext.setLineDash([]);
           noStroke();
           fill(200, 190, 90, 140);
           textAlign(CENTER, BOTTOM);
           textSize(9);
-          text("can't see past", OBSTACLE.x, OBSTACLE.y - OBSTACLE.h / 2 - 6);
+          if (lookout.status === "seen") {
+            text("can see this one", FRONT.x, FRONT.y - 12);
+          } else {
+            text("can't see past", OBSTACLE.x, OBSTACLE.y - OBSTACLE.h / 2 - 6);
+          }
         }
       }
 
@@ -355,7 +641,8 @@
       }
 
       function drawLookout() {
-        const glancing = lookout.status === "looking";
+        const glancing =
+          lookout.status === "looking" || lookout.status === "seen";
         const glance = glancing ? sin(frameCount * 0.06) * 0.45 : 0;
         push();
         translate(lookout.x, lookout.y);
@@ -372,6 +659,7 @@
         const labels = {
           waiting: "waiting",
           looking: "looking for stragglers…",
+          seen: "I see one — waiting",
           none: "no stragglers",
           boarding: "let's go",
         };
@@ -423,7 +711,7 @@
         fill(40);
         circle(c.x - 16, c.y + 12, 10);
         circle(c.x + 16, c.y + 12, 10);
-        fill(red(fillColor) + 40, green(fillColor) + 40, blue(fillColor) + 30);
+        fill(210, 230, 240);
         rect(c.x + 4, c.y - 4, 22, 12, 3);
       }
 
@@ -454,6 +742,7 @@
       function updateCarScenes() {
         updateDirectWalker(direct);
         updateDetourWalker(detour);
+        if (isWallScene()) updateVisibleWalker(visible);
         updateCar(car);
         updateCar(backupCar);
 
@@ -463,37 +752,45 @@
           if (version === "backup") backup.status = "waiting";
         }
 
-        if (
-          scenePhase === "looking" &&
-          clockSeconds() >= DECLARE_CLOCK_SECONDS
-        ) {
-          scenePhase = "declare";
-          lookout.status = "none";
-          phaseStartedAt = millis();
+        // V1 & V2: wait for the visible straggler (in front of the wall)
+        if (isWallScene() && scenePhase === "looking") {
+          if (visible.x > OBSTACLE.x) {
+            lookout.status = "seen";
+          }
+          if (visible.arrived) {
+            scenePhase = "declare";
+            lookout.status = "boarding";
+            phaseStartedAt = animMillis();
+          }
         }
 
-        if (scenePhase === "declare" && millis() - phaseStartedAt >= 900) {
+        if (scenePhase === "declare" && animMillis() - phaseStartedAt >= 900) {
           scenePhase = "board";
           lookout.status = "boarding";
           car.visible = true;
-          phaseStartedAt = millis();
+          phaseStartedAt = animMillis();
         }
 
         if (scenePhase === "board") {
-          direct.x = lerp(direct.x, car.x - 8, 0.12);
-          direct.y = lerp(direct.y, car.y - 2, 0.12);
-          lookout.x = lerp(lookout.x, car.x + 10, 0.12);
-          lookout.y = lerp(lookout.y, car.y - 2, 0.12);
+          direct.x = lerp(direct.x, car.x - 10, 0.12 * speedFactor);
+          direct.y = lerp(direct.y, car.y - 2, 0.12 * speedFactor);
+          lookout.x = lerp(lookout.x, car.x + 12, 0.12 * speedFactor);
+          lookout.y = lerp(lookout.y, car.y - 2, 0.12 * speedFactor);
+          if (isWallScene()) {
+            visible.x = lerp(visible.x, car.x, 0.12 * speedFactor);
+            visible.y = lerp(visible.y, car.y - 6, 0.12 * speedFactor);
+          }
           const close =
-            dist(direct.x, direct.y, car.x - 8, car.y - 2) < 4 &&
-            dist(lookout.x, lookout.y, car.x + 10, car.y - 2) < 4;
-          if (close || millis() - phaseStartedAt > 1200) {
+            dist(direct.x, direct.y, car.x - 10, car.y - 2) < 4 &&
+            dist(lookout.x, lookout.y, car.x + 12, car.y - 2) < 4;
+          if (close || animMillis() - phaseStartedAt > 1200) {
             scenePhase = "leave";
             car.boarded = true;
             car.driving = true;
             direct.left = true;
             lookout.left = true;
             lookout.status = "gone";
+            if (isWallScene()) visible.left = true;
           }
         }
 
@@ -503,35 +800,35 @@
 
         if (scenePhase === "leftBehind" && detour.arrived && restartAt === null) {
           clockRunning = false;
-          restartAt = millis();
+          restartAt = animMillis();
         }
 
         if (scenePhase === "backupWait" && detour.arrived) {
           scenePhase = "backupGreet";
           backup.status = "greeting";
-          phaseStartedAt = millis();
+          phaseStartedAt = animMillis();
         }
 
         if (scenePhase === "backupGreet") {
-          backup.x = lerp(backup.x, detour.x - 28, 0.1);
-          backup.y = lerp(backup.y, detour.y, 0.1);
-          if (millis() - phaseStartedAt >= 1400) {
+          backup.x = lerp(backup.x, detour.x - 28, 0.1 * speedFactor);
+          backup.y = lerp(backup.y, detour.y, 0.1 * speedFactor);
+          if (animMillis() - phaseStartedAt >= 1400) {
             scenePhase = "backupBoard";
             backup.status = "boarding";
             backupCar.visible = true;
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
           }
         }
 
         if (scenePhase === "backupBoard") {
-          detour.x = lerp(detour.x, backupCar.x - 8, 0.1);
-          detour.y = lerp(detour.y, backupCar.y - 2, 0.1);
-          backup.x = lerp(backup.x, backupCar.x + 10, 0.1);
-          backup.y = lerp(backup.y, backupCar.y - 2, 0.1);
+          detour.x = lerp(detour.x, backupCar.x - 8, 0.1 * speedFactor);
+          detour.y = lerp(detour.y, backupCar.y - 2, 0.1 * speedFactor);
+          backup.x = lerp(backup.x, backupCar.x + 10, 0.1 * speedFactor);
+          backup.y = lerp(backup.y, backupCar.y - 2, 0.1 * speedFactor);
           const close =
             dist(detour.x, detour.y, backupCar.x - 8, backupCar.y - 2) < 4 &&
             dist(backup.x, backup.y, backupCar.x + 10, backupCar.y - 2) < 4;
-          if (close || millis() - phaseStartedAt > 1400) {
+          if (close || animMillis() - phaseStartedAt > 1400) {
             scenePhase = "backupLeave";
             backupCar.boarded = true;
             backupCar.driving = true;
@@ -544,7 +841,7 @@
         if (scenePhase === "backupLeave" && backupCar.x > width + 40) {
           scenePhase = "done";
           clockRunning = false;
-          if (restartAt === null) restartAt = millis();
+          if (restartAt === null) restartAt = animMillis();
         }
       }
 
@@ -552,11 +849,11 @@
       function updateBusScene() {
         updateDirectWalker(direct);
         updateDelayedDirect(purple);
-        updateDelayedDirect(green);
+        updateDelayedDirect(greenTraveler);
         updateDetourWalker(detour);
 
         if (bus.driving) {
-          bus.x += BUS_SPEED;
+          bus.x += BUS_SPEED * speedFactor;
           if (bus.x > width + 60 && scenePhase === "busLeave") {
             scenePhase = "busMissed";
           }
@@ -568,13 +865,13 @@
           clockSeconds() >= BUS_LEAVE_CLOCK
         ) {
           scenePhase = "busBoard";
-          phaseStartedAt = millis();
-          for (const w of [direct, purple, green]) {
+          phaseStartedAt = animMillis();
+          for (const w of [direct, purple, greenTraveler]) {
             if (w.arrived) w.boarded = true;
           }
         }
 
-        if (scenePhase === "busBoard" && millis() - phaseStartedAt >= 800) {
+        if (scenePhase === "busBoard" && animMillis() - phaseStartedAt >= 800) {
           scenePhase = "busLeave";
           bus.driving = true;
           bus.leftStop = true;
@@ -586,7 +883,7 @@
           restartAt === null
         ) {
           clockRunning = false;
-          restartAt = millis();
+          restartAt = animMillis();
         }
       }
 
@@ -658,13 +955,13 @@
           }
         }
 
-        fill(180);
+        fill(160);
         textAlign(CENTER, TOP);
         textSize(13);
         text(
           "Everyone stays together — no one left at a stop",
           width / 2,
-          20
+          44
         );
       }
 
@@ -673,29 +970,29 @@
 
         if (trip.phase === "arrive") {
           trip.guide.status = "exploring";
-          if (millis() - phaseStartedAt > 900) {
+          if (animMillis() - phaseStartedAt > 900) {
             trip.phase = "off";
             for (const p of trip.people) p.onBus = false;
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
           }
         }
 
         if (trip.phase === "off") {
           let allOff = true;
           for (const p of trip.people) {
-            p.x = lerp(p.x, p.homeX, 0.1);
-            p.y = lerp(p.y, p.homeY, 0.1);
+            p.x = lerp(p.x, p.homeX, 0.1 * speedFactor);
+            p.y = lerp(p.y, p.homeY, 0.1 * speedFactor);
             if (dist(p.x, p.y, p.homeX, p.homeY) > 3) allOff = false;
           }
-          if (allOff || millis() - phaseStartedAt > 1200) {
+          if (allOff || animMillis() - phaseStartedAt > 1200) {
             trip.phase = "explore";
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
             trip.t = 0;
           }
         }
 
         if (trip.phase === "explore") {
-          trip.t++;
+          trip.t += speedFactor;
           for (const p of trip.people) {
             p.x = p.homeX + sin(frameCount * 0.08 + p.angle) * 10;
             p.y = p.homeY + cos(frameCount * 0.07 + p.angle) * 8;
@@ -703,13 +1000,13 @@
           if (trip.t > 90) {
             trip.phase = "gather";
             trip.guide.status = "gathering";
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
           }
         }
 
         if (trip.phase === "gather") {
           // Stagger return so the guide clearly waits
-          const elapsed = millis() - phaseStartedAt;
+          const elapsed = animMillis() - phaseStartedAt;
           let allBack = true;
           trip.people.forEach((p, i) => {
             const startReturn = i * 450;
@@ -719,52 +1016,52 @@
             }
             const doorX = trip.busX - 10 + i * 12;
             const doorY = trip.busY - 8;
-            p.x = lerp(p.x, doorX, 0.08);
-            p.y = lerp(p.y, doorY, 0.08);
+            p.x = lerp(p.x, doorX, 0.08 * speedFactor);
+            p.y = lerp(p.y, doorY, 0.08 * speedFactor);
             if (dist(p.x, p.y, doorX, doorY) > 5) allBack = false;
           });
 
           if (allBack) {
             trip.phase = "wait";
             trip.guide.status = "ready";
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
             for (const p of trip.people) p.onBus = true;
           }
         }
 
-        if (trip.phase === "wait" && millis() - phaseStartedAt > 1000) {
+        if (trip.phase === "wait" && animMillis() - phaseStartedAt > 1000) {
           if (trip.stopIndex >= TRIP_SIGHTS.length - 1) {
             trip.phase = "done";
             trip.guide.status = "done";
-            if (restartAt === null) restartAt = millis();
+            if (restartAt === null) restartAt = animMillis();
           } else {
             trip.phase = "move";
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
           }
         }
 
         if (trip.phase === "move") {
           const next = TRIP_SIGHTS[trip.stopIndex + 1];
-          trip.busX = lerp(trip.busX, next.x, 0.04);
-          trip.busY = lerp(trip.busY, next.y + 55, 0.04);
-          trip.guide.x = lerp(trip.guide.x, next.x + 50, 0.04);
-          trip.guide.y = lerp(trip.guide.y, next.y + 20, 0.04);
+          trip.busX = lerp(trip.busX, next.x, 0.04 * speedFactor);
+          trip.busY = lerp(trip.busY, next.y + 55, 0.04 * speedFactor);
+          trip.guide.x = lerp(trip.guide.x, next.x + 50, 0.04 * speedFactor);
+          trip.guide.y = lerp(trip.guide.y, next.y + 20, 0.04 * speedFactor);
           if (dist(trip.busX, trip.busY, next.x, next.y + 55) < 4) {
             trip.stopIndex++;
             placeTripAtStop(trip.stopIndex);
             trip.phase = "arrive";
-            phaseStartedAt = millis();
+            phaseStartedAt = animMillis();
           }
         }
       }
 
       function updateCar(c) {
-        if (c.driving) c.x += CAR_SPEED;
+        if (c.driving) c.x += CAR_SPEED * speedFactor;
       }
 
       function updateDirectWalker(w) {
         if (w.left || w.boarded) return;
-        if (version !== "bus" && (scenePhase === "board")) return;
+        if (version !== "bus" && scenePhase === "board") return;
 
         if (w.arrived) {
           w.x = B.x;
@@ -772,7 +1069,7 @@
           return;
         }
 
-        w.t += SPEED;
+        w.t += SPEED * speedFactor;
         if (w.t >= 1) {
           w.t = 1;
           w.arrived = true;
@@ -785,10 +1082,49 @@
         w.y = lerp(A.y, B.y, w.t);
       }
 
+      function updateVisibleWalker(w) {
+        if (w.left || w.boarded) return;
+        if (scenePhase === "board") return;
+
+        if (w.delay > 0) {
+          w.delay -= speedFactor;
+          w.x = A.x;
+          w.y = A.y;
+          return;
+        }
+
+        if (w.arrived) {
+          w.x = B.x;
+          w.y = B.y;
+          return;
+        }
+
+        // phase 0: A → FRONT (visible side), 1: FRONT → B
+        w.t += SPEED * speedFactor;
+        if (w.t >= 1) {
+          if (w.phase === 0) {
+            w.phase = 1;
+            w.t = 0;
+          } else {
+            w.arrived = true;
+            w.t = 1;
+            w.x = B.x;
+            w.y = B.y;
+            w.arrivalLabel = formatTimeShort(clockSeconds());
+            return;
+          }
+        }
+
+        const from = w.phase === 0 ? A : FRONT;
+        const to = w.phase === 0 ? FRONT : B;
+        w.x = lerp(from.x, to.x, w.t);
+        w.y = lerp(from.y, to.y, w.t);
+      }
+
       function updateDelayedDirect(w) {
         if (w.left || w.boarded) return;
         if (w.delay > 0) {
-          w.delay--;
+          w.delay -= speedFactor;
           w.x = A.x;
           w.y = A.y;
           return;
@@ -811,9 +1147,13 @@
           return;
         }
 
+        const pauseNeeded = isWallScene()
+          ? PAUSE_FRAMES + ORANGE_LATE_EXTRA_PAUSE
+          : PAUSE_FRAMES;
+
         if (w.phase === 2) {
-          w.pause++;
-          if (w.pause >= PAUSE_FRAMES) {
+          w.pause += speedFactor;
+          if (w.pause >= pauseNeeded) {
             w.phase = 3;
             w.t = 0;
             w.pause = 0;
@@ -821,7 +1161,7 @@
           return;
         }
 
-        w.t += SPEED;
+        w.t += SPEED * speedFactor;
         if (w.t >= 1) {
           if (w.phase === 0) {
             w.phase = 1;
@@ -905,10 +1245,15 @@
       function drawArrivalTimes() {
         textAlign(LEFT, TOP);
         textSize(13);
-        let y = height - 64;
+        let y = SCENE_H - 64;
         if (direct.arrivalLabel) {
           fill(80, 200, 220);
           text("blue " + direct.arrivalLabel, 20, y);
+          y += 16;
+        }
+        if (isWallScene() && visible.arrivalLabel) {
+          fill(255, 160, 200);
+          text("pink " + visible.arrivalLabel + " (seen)", 20, y);
           y += 16;
         }
         if (version === "bus") {
@@ -917,9 +1262,9 @@
             text("purple " + purple.arrivalLabel, 20, y);
             y += 16;
           }
-          if (green.arrivalLabel) {
+          if (greenTraveler.arrivalLabel) {
             fill(130, 190, 140);
-            text("green " + green.arrivalLabel, 20, y);
+            text("green " + greenTraveler.arrivalLabel, 20, y);
             y += 16;
           }
         }
@@ -928,19 +1273,87 @@
           let note = "orange " + detour.arrivalLabel + " (late)";
           if (version === "backup") note += " — backup";
           if (version === "bus") note += " — missed bus";
+          if (version === "alone") note += " — missed";
           text(note, 20, y);
         }
       }
 
+      function drawExplanationPanel() {
+        const top = SCENE_H;
+        const pad = 16;
+        const gap = 24;
+        const colW = (CANVAS_W - pad * 2 - gap) / 2;
+        const rightX = pad + colW + gap;
+
+        push();
+        rectMode(CORNER);
+        noStroke();
+        fill(22);
+        rect(0, top, CANVAS_W, PANEL_H);
+
+        stroke(50);
+        strokeWeight(1);
+        line(0, top, CANVAS_W, top);
+        line(pad + colW + gap / 2, top + 12, pad + colW + gap / 2, CANVAS_H - 12);
+
+        noStroke();
+        textAlign(LEFT, TOP);
+        textLeading(16);
+
+        // Left — metaphor
+        fill(180);
+        textSize(13);
+        text("Metaphor", pad, top + 12);
+
+        fill(155);
+        textSize(11);
+        drawWrappedText(
+          METAPHOR_TEXT[version] || "",
+          pad,
+          top + 34,
+          colW,
+          15
+        );
+
+        // Right — streaming / batch
+        fill(180);
+        textSize(13);
+        text("Streaming / batch", rightX, top + 12);
+
+        fill(155);
+        textSize(11);
+        drawWrappedText(
+          STREAMING_TEXT[version] || "",
+          rightX,
+          top + 34,
+          colW,
+          15
+        );
+        pop();
+      }
+
+      function drawWrappedText(str, x, y, maxW, lineH) {
+        const words = str.split(/\s+/);
+        let line = "";
+        let yy = y;
+        for (let i = 0; i < words.length; i++) {
+          const next = line ? line + " " + words[i] : words[i];
+          if (textWidth(next) > maxW && line) {
+            text(line, x, yy);
+            yy += lineH;
+            line = words[i];
+          } else {
+            line = next;
+          }
+        }
+        if (line) text(line, x, yy);
+      }
+
       function maybeRestart() {
         if (restartAt === null) return;
-        if (millis() - restartAt < RESTART_WAIT_MS) return;
+        if (animMillis() - restartAt < RESTART_WAIT_MS) return;
 
-        if (version === "alone") version = "backup";
-        else if (version === "backup") version = "bus";
-        else if (version === "bus") version = "trip";
-        else version = "alone";
-
+        version = nextEnabledScene(version);
         resetScene();
       }
 

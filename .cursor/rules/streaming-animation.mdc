@@ -20,23 +20,24 @@ This is a visual metaphor for **streaming**: people and journeys in continuous m
 Current beats (shapes standing in for people), in sequence:
 
 **Version 1 — no backup**
-- Blue arrives ~10:06; yellow lookout misses orange behind a wall.
-- At 10:10 they leave by car; orange arrives ~10:11 left behind.
+- Blue arrives ~10:06; yellow lookout can see a pink straggler in front of the wall and waits.
+- Pink arrives ~10:11; they leave together. Orange (behind the wall) arrives ~10:14 left behind.
 
 **Version 2 — with backup**
-- Same miss at 10:10; green triangle backup picks up late orange.
+- Same three people and times as V1 (blue ~10:06, pink ~10:11, orange ~10:14).
+- After pink is picked up, green triangle backup stays and takes late orange.
 
-**Version 3 — catching the bus**
+**Version 3 — catching the bus → on the trip**
 - Blue, purple, and green go to B for a bus that leaves at 10:10.
 - Green arrives on time ~10:09; blue & green (and purple if early) board.
 - Orange arrives ~10:11 and misses the bus.
-
-**Version 4 — trip together**
-- New screen: bus tour of sights (museum → park → cafe).
+- Continuation: bus tour of sights (museum → park → cafe).
 - People get off and explore; yellow trip lead waits until everyone is back before the bus moves.
 - Contrast: the group stays together.
 
 Think of a simple street/scene with small figures and vehicles. Motion should feel like a flow of lives, not a dashboard or UI.
+
+Bottom panel: left = metaphor copy; right = streaming/batch mapping (events through REST/Kinesis/Lambda, backup reprocessing, then batch with timestamps and atomic commits).
 
 ## Direction
 
